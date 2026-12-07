@@ -173,8 +173,10 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
         return false;
     }
     if (!setupInitialOutput()) {
-        ALOGE("Unable to setup initial output");
-        return false;
+        // Some drivers (e.g. venus) report the CAPTURE format only after the
+        // first resolution change event. The output queue is set up then.
+        ALOGW("Unable to setup initial output, waiting for a resolution change");
+        mInitialEosBuffer = nullptr;
     }
 
     if (!mDevice->startPolling(mTaskRunner,
