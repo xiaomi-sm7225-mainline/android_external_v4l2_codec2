@@ -507,6 +507,12 @@ bool V4L2Encoder::configureInputFormat(VideoPixelFormat inputFormat, uint32_t st
     // Calculate the input coded size from the format.
     // TODO(dstaessens): How is this different from mInputLayout->coded_size()?
     mInputCodedSize = V4L2Device::allocatedSizeFromV4L2Format(*format);
+    // The driver's sizeimage may include padding past the color planes (venus), which inflates the
+    // height derived from it. The format's height is the coded height if it covers the frame.
+    if (format->fmt.pix_mp.height >= static_cast<uint32_t>(mVisibleSize.height) &&
+        format->fmt.pix_mp.height < static_cast<uint32_t>(mInputCodedSize.height)) {
+        mInputCodedSize.height = format->fmt.pix_mp.height;
+    }
 
     // Configuring the input format might cause the output buffer size to change.
     auto outputFormat = mOutputQueue->getFormat();
