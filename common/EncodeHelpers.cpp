@@ -15,6 +15,7 @@
 #include <utils/Log.h>
 
 #include <v4l2_codec2/common/H264NalParser.h>
+#include <v4l2_codec2/common/HEVCNalParser.h>
 
 namespace android {
 
@@ -23,6 +24,10 @@ namespace {
 // Android frameworks needs 4 bytes start code.
 constexpr uint8_t kH264StartCode[] = {0x00, 0x00, 0x00, 0x01};
 constexpr size_t kH264StartCodeSize = 4;
+
+constexpr uint8_t kHEVCVPSType = 32;
+constexpr uint8_t kHEVCSPSType = 33;
+constexpr uint8_t kHEVCPPSType = 34;
 
 // Copy an H.264 NAL unit with size |srcSize| (without a start code) into a buffer with size
 // |dstSize|. An H.264 start code is prepended to the NAL unit. After copying |dst| is adjusted to
@@ -81,6 +86,40 @@ uint8_t c2LevelToV4L2Level(C2Config::level_t level) {
     default:
         ALOGE("Unrecognizable C2 level (value = 0x%x)...", level);
         return 0;
+    }
+}
+
+uint8_t c2LevelToV4L2HEVCLevel(C2Config::level_t level) {
+    switch (level) {
+    case C2Config::LEVEL_HEVC_MAIN_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_1;
+    case C2Config::LEVEL_HEVC_MAIN_2:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_2;
+    case C2Config::LEVEL_HEVC_MAIN_2_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_2_1;
+    case C2Config::LEVEL_HEVC_MAIN_3:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_3;
+    case C2Config::LEVEL_HEVC_MAIN_3_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_3_1;
+    case C2Config::LEVEL_HEVC_MAIN_4:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_4;
+    case C2Config::LEVEL_HEVC_MAIN_4_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1;
+    case C2Config::LEVEL_HEVC_MAIN_5:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_5;
+    case C2Config::LEVEL_HEVC_MAIN_5_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1;
+    case C2Config::LEVEL_HEVC_MAIN_5_2:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_5_2;
+    case C2Config::LEVEL_HEVC_MAIN_6:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_6;
+    case C2Config::LEVEL_HEVC_MAIN_6_1:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_6_1;
+    case C2Config::LEVEL_HEVC_MAIN_6_2:
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2;
+    default:
+        ALOGE("Unrecognizable C2 HEVC level (value = 0x%x)...", level);
+        return V4L2_MPEG_VIDEO_HEVC_LEVEL_5;
     }
 }
 
@@ -205,6 +244,65 @@ size_t prependSPSPPSToIDR(const uint8_t* src, size_t srcSize, uint8_t* dst, size
     }
 
     return dstSize - remainingDstSize;
+}
+
+bool extractHEVCParams(const uint8_t* data, size_t length, std::vector<uint8_t>* params) {
+    std::vector<uint8_t> nalus[3];
+    HEVCNalParser parser(data, length);
+    while (parser.locateNextNal()) {
+        if (parser.length() == 0) continue;
+        const uint8_t type = parser.type();
+        if (type < kHEVCVPSType || type > kHEVCPPSType) continue;
+        nalus[type - kHEVCVPSType].assign(parser.data(), parser.data() + parser.length());
+    }
+    for (const auto& nalu : nalus) {
+        if (nalu.empty()) return false;
+    }
+
+    params->clear();
+    for (const auto& nalu : nalus) {
+        params->insert(params->end(), kH264StartCode, kH264StartCode + kH264StartCodeSize);
+        params->insert(params->end(), nalu.begin(), nalu.end());
+    }
+    return true;
+}
+
+bool extractHEVCCSDInfo(std::unique_ptr<C2StreamInitDataInfo::output>* const csd,
+                        const uint8_t* data, size_t length) {
+    csd->reset();
+
+    std::vector<uint8_t> params;
+    if (!extractHEVCParams(data, length, &params)) {
+        return false;
+    }
+
+    ALOGV("Extracted codec config data: length=%zu", params.size());
+    *csd = C2StreamInitDataInfo::output::AllocUnique(params.size(), 0u);
+    memcpy((*csd)->m.value, params.data(), params.size());
+    return true;
+}
+
+size_t prependHEVCParamsToIRAP(const uint8_t* src, size_t srcSize, uint8_t* dst, size_t dstSize,
+                               std::vector<uint8_t>* params) {
+    size_t prefixSize = 0;
+    if (!extractHEVCParams(src, srcSize, params)) {
+        if (params->empty()) {
+            ALOGE("No cached parameter sets available to inject before IRAP");
+            return 0;
+        }
+        prefixSize = params->size();
+    }
+
+    if (prefixSize + srcSize > dstSize) {
+        ALOGE("Not enough space to inject parameter sets before IRAP");
+        return 0;
+    }
+    if (prefixSize > 0) {
+        memcpy(dst, params->data(), prefixSize);
+        ALOGV("Stream header injected before IRAP");
+    }
+    memcpy(dst + prefixSize, src, srcSize);
+    return prefixSize + srcSize;
 }
 
 }  // namespace android

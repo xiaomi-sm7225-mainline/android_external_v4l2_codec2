@@ -39,6 +39,9 @@ struct VideoEncoderAcceleratorConfig {
 // Convert the specified C2Config level to a V4L2 level.
 uint8_t c2LevelToV4L2Level(C2Config::level_t level);
 
+// Convert the specified C2Config HEVC level to a V4L2 HEVC level.
+uint8_t c2LevelToV4L2HEVCLevel(C2Config::level_t level);
+
 // Get the specified graphics block in YCbCr format.
 android_ycbcr getGraphicBlockInfo(const C2ConstGraphicBlock& block);
 
@@ -59,6 +62,22 @@ bool extractCSDInfo(std::unique_ptr<C2StreamInitDataInfo::output>* const csd, co
 // PPS NAL unit is encountered. Returns the size of the new data, will be 0 if an error occurred.
 size_t prependSPSPPSToIDR(const uint8_t* src, size_t srcSize, uint8_t* dst, size_t dstSize,
                           std::vector<uint8_t>* sps, std::vector<uint8_t>* pps);
+
+// Try to extract the VPS, SPS and PPS NAL units from the specified HEVC |data| stream. If all
+// three are found they are stored into |params|, each prefixed with a start code. Returns whether
+// extraction was successful.
+bool extractHEVCParams(const uint8_t* data, size_t length, std::vector<uint8_t>* params);
+
+// Like extractCSDInfo(), for an HEVC stream. The CSD consists of the VPS, SPS and PPS.
+bool extractHEVCCSDInfo(std::unique_ptr<C2StreamInitDataInfo::output>* const csd,
+                        const uint8_t* data, size_t length);
+
+// Copy the HEVC |src| stream into |dst|, prepended by the cached parameter sets in |params|
+// (as stored by extractHEVCParams()). If |src| carries its own parameter sets, |params| is
+// updated and |src| is copied unchanged. Returns the size of the new data, will be 0 if an error
+// occurred.
+size_t prependHEVCParamsToIRAP(const uint8_t* src, size_t srcSize, uint8_t* dst, size_t dstSize,
+                               std::vector<uint8_t>* params);
 
 }  // namespace android
 

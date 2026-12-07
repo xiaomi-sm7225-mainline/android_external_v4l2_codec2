@@ -158,6 +158,64 @@ C2R EncodeInterface::VP9ProfileLevelSetter(bool /*mayBlock*/,
 }
 
 // static
+C2R EncodeInterface::HEVCProfileLevelSetter(bool /*mayBlock*/,
+                                            C2P<C2StreamProfileLevelInfo::output>& info,
+                                            const C2P<C2StreamPictureSizeInfo::input>& videoSize,
+                                            const C2P<C2StreamFrameRateInfo::output>& frameRate,
+                                            const C2P<C2StreamBitrateInfo::output>& bitrate) {
+    if (!info.F(info.v.profile).supportsAtAll(info.v.profile)) {
+        info.set().profile = C2Config::PROFILE_HEVC_MAIN;
+    }
+
+    // Table A.8 in the HEVC spec, Main tier.
+    struct LevelLimits {
+        C2Config::level_t level;
+        uint64_t samplesPerSec;
+        uint64_t samples;
+        uint32_t bitrate;
+    };
+    constexpr LevelLimits kLimits[] = {
+            {C2Config::LEVEL_HEVC_MAIN_1, 552960, 36864, 128000},
+            {C2Config::LEVEL_HEVC_MAIN_2, 3686400, 122880, 1500000},
+            {C2Config::LEVEL_HEVC_MAIN_2_1, 7372800, 245760, 3000000},
+            {C2Config::LEVEL_HEVC_MAIN_3, 16588800, 552960, 6000000},
+            {C2Config::LEVEL_HEVC_MAIN_3_1, 33177600, 983040, 10000000},
+            {C2Config::LEVEL_HEVC_MAIN_4, 66846720, 2228224, 12000000},
+            {C2Config::LEVEL_HEVC_MAIN_4_1, 133693440, 2228224, 20000000},
+            {C2Config::LEVEL_HEVC_MAIN_5, 267386880, 8912896, 25000000},
+            {C2Config::LEVEL_HEVC_MAIN_5_1, 534773760, 8912896, 40000000},
+            {C2Config::LEVEL_HEVC_MAIN_5_2, 1069547520, 8912896, 60000000},
+    };
+
+    uint64_t samples = static_cast<uint64_t>(videoSize.v.width) * videoSize.v.height;
+    uint64_t samplesPerSec = samples * frameRate.v.value;
+
+    // Keep the supplied level if it meets the requirements, otherwise use the lowest level that
+    // does.
+    bool needsUpdate = !info.F(info.v.level).supportsAtAll(info.v.level);
+    bool found = false;
+    for (const LevelLimits& limit : kLimits) {
+        if (samples <= limit.samples && samplesPerSec <= limit.samplesPerSec &&
+            bitrate.v.value <= limit.bitrate) {
+            if (needsUpdate) {
+                ALOGD("Given level %x does not cover current configuration: adjusting to %x",
+                      info.v.level, limit.level);
+                info.set().level = limit.level;
+            }
+            found = true;
+            break;
+        }
+        if (info.v.level == limit.level) {
+            needsUpdate = true;
+        }
+    }
+    if (!found || info.v.level > C2Config::LEVEL_HEVC_MAIN_5_2) {
+        info.set().level = C2Config::LEVEL_HEVC_MAIN_5_2;
+    }
+    return C2R::Ok();
+}
+
+// static
 C2R EncodeInterface::SizeSetter(bool mayBlock, C2P<C2StreamPictureSizeInfo::input>& videoSize) {
     (void)mayBlock;
     // TODO: maybe apply block limit?
@@ -302,6 +360,35 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
                                                  C2Config::LEVEL_VP9_6_1,
                                                  C2Config::LEVEL_VP9_6_2})})
                         .withSetter(VP9ProfileLevelSetter, mInputVisibleSize, mFrameRate, mBitrate)
+                        .build());
+    } else if (caps.codec == VideoCodec::HEVC) {
+        outputMime = MEDIA_MIMETYPE_VIDEO_HEVC;
+        // The input is 8-bit, so only offer the Main profile.
+        if (std::find(profiles.begin(), profiles.end(), C2Config::PROFILE_HEVC_MAIN) ==
+            profiles.end()) {
+            ALOGE("HEVC Main profile not supported");
+            mInitStatus = C2_BAD_VALUE;
+            return;
+        }
+        addParameter(
+                DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
+                        .withDefault(new C2StreamProfileLevelInfo::output(
+                                0u, C2Config::PROFILE_HEVC_MAIN, C2Config::LEVEL_HEVC_MAIN_1))
+                        .withFields(
+                                {C2F(mProfileLevel, profile).oneOf({C2Config::PROFILE_HEVC_MAIN}),
+                                 C2F(mProfileLevel, level)
+                                         .oneOf({C2Config::LEVEL_HEVC_MAIN_1,
+                                                 C2Config::LEVEL_HEVC_MAIN_2,
+                                                 C2Config::LEVEL_HEVC_MAIN_2_1,
+                                                 C2Config::LEVEL_HEVC_MAIN_3,
+                                                 C2Config::LEVEL_HEVC_MAIN_3_1,
+                                                 C2Config::LEVEL_HEVC_MAIN_4,
+                                                 C2Config::LEVEL_HEVC_MAIN_4_1,
+                                                 C2Config::LEVEL_HEVC_MAIN_5,
+                                                 C2Config::LEVEL_HEVC_MAIN_5_1,
+                                                 C2Config::LEVEL_HEVC_MAIN_5_2})})
+                        .withSetter(HEVCProfileLevelSetter, mInputVisibleSize, mFrameRate,
+                                    mBitrate)
                         .build());
     } else {
         ALOGE("Unsupported component name: %s", name.c_str());

@@ -47,6 +47,9 @@ std::shared_ptr<C2ComponentStore> V4L2ComponentStore::Create() {
     if (property_get_bool("ro.vendor.v4l2_codec2.encoder.supported.vp9", false))
         builder.encoder(V4L2ComponentName::kVP9Encoder, VideoCodec::VP9,
                         &V4L2ComponentFactory::create);
+    if (property_get_bool("ro.vendor.v4l2_codec2.encoder.supported.hevc", false))
+        builder.encoder(V4L2ComponentName::kHEVCEncoder, VideoCodec::HEVC,
+                        &V4L2ComponentFactory::create);
 
     if (property_get_bool("ro.vendor.v4l2_codec2.decoder.supported.h264", false))
         builder.decoder(V4L2ComponentName::kH264Decoder, VideoCodec::H264,

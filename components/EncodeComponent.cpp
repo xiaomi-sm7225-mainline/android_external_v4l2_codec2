@@ -25,6 +25,7 @@
 #include <ui/Size.h>
 #include <utils/Trace.h>
 
+#include <v4l2_codec2/common/Common.h>
 #include <v4l2_codec2/common/EncodeHelpers.h>
 #include <v4l2_codec2/common/FormatConverter.h>
 #include <v4l2_codec2/common/H264.h>
@@ -883,7 +884,11 @@ void EncodeComponent::onOutputBufferDone(size_t dataSize, int64_t timestamp, boo
         ALOGV("No CSD submitted yet, extracting CSD");
         std::unique_ptr<C2StreamInitDataInfo::output> csd;
         C2ReadView view = constBlock.map().get();
-        if (!extractCSDInfo(&csd, view.data(), view.capacity())) {
+        const bool extracted =
+                isValidProfileForCodec(VideoCodec::HEVC, mInterface->getOutputProfile())
+                        ? extractHEVCCSDInfo(&csd, view.data(), view.capacity())
+                        : extractCSDInfo(&csd, view.data(), view.capacity());
+        if (!extracted) {
             ALOGE("Failed to extract CSD");
             reportError(C2_CORRUPTED);
             return;

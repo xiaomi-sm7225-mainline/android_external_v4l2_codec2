@@ -98,6 +98,9 @@ private:
     // Configure required and optional controls on the V4L2 device.
     bool configureDevice(C2Config::profile_t outputProfile,
                          std::optional<const uint8_t> outputH264Level);
+    // Configure HEVC-specific controls on the V4L2 device.
+    bool configureHEVC(C2Config::profile_t outputProfile,
+                       std::optional<const uint8_t> outputHEVCLevel);
     // Configure required and optional H.264 controls on the V4L2 device.
     bool configureH264(C2Config::profile_t outputProfile,
                        std::optional<const uint8_t> outputH264Level);
@@ -165,6 +168,9 @@ private:
     // The latest cached SPS and PPS (without H.264 start code).
     std::vector<uint8_t> mCachedSPS;
     std::vector<uint8_t> mCachedPPS;
+    // Whether the output stream is HEVC, and its latest cached VPS, SPS and PPS (with start codes).
+    bool mIsHEVC = false;
+    std::vector<uint8_t> mCachedHEVCParams;
 
     // The V4L2 device and associated queues used to interact with the device.
     scoped_refptr<V4L2Device> mDevice;
