@@ -141,6 +141,8 @@ private:
     ErrorCB mErrorCb;
 
     ui::Size mCodedSize;
+    // Size of the output buffers, at least as wide as the stride the driver needs.
+    ui::Size mAllocSize;
     Rect mVisibleRect;
 
     // Currently enqueued frame at the deocder device, mapped using V4L2 buffer ID.

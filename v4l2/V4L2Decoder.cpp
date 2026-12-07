@@ -247,7 +247,7 @@ bool V4L2Decoder::setupInitialOutput() {
     }
 
     mInitialEosBuffer =
-            new GraphicBuffer(mCodedSize.getWidth(), mCodedSize.getHeight(),
+            new GraphicBuffer(mAllocSize.getWidth(), mAllocSize.getHeight(),
                               static_cast<PixelFormat>(HalPixelFormat::YCBCR_420_888),
                               GraphicBuffer::USAGE_HW_VIDEO_ENCODER, "V4L2DecodeComponent");
 
@@ -322,6 +322,15 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
     }
     mCodedSize.set(adjustedFormat->fmt.pix_mp.width, adjustedFormat->fmt.pix_mp.height);
     mVisibleRect = getVisibleRect(mCodedSize);
+
+    // The driver may need a stride wider than the coded width (venus MPEG-2 needs a multiple of
+    // 256 bytes), so allocate the buffers wide enough for it.
+    const uint32_t bytesPerPixel =
+            adjustedFormat->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_P010 ? 2 : 1;
+    const int32_t strideWidth =
+            adjustedFormat->fmt.pix_mp.plane_fmt[0].bytesperline / bytesPerPixel;
+    mAllocSize = mCodedSize;
+    if (strideWidth > mAllocSize.width) mAllocSize.width = strideWidth;
 
     ALOGI("Need %zu output buffers. coded size: %s, visible rect: %s", *numOutputBuffers,
           toString(mCodedSize).c_str(), toString(mVisibleRect).c_str());
@@ -771,9 +780,9 @@ bool V4L2Decoder::changeResolution() {
                                           ? HalPixelFormat::YCBCR_P010
                                           : HalPixelFormat::YCBCR_420_888;
     mVideoFramePool =
-            mGetPoolCb.Run(mCodedSize, outputFormat, mOutputQueue->allocatedBuffersCount());
+            mGetPoolCb.Run(mAllocSize, outputFormat, mOutputQueue->allocatedBuffersCount());
     if (!mVideoFramePool) {
-        ALOGE("Failed to get block pool with size: %s", toString(mCodedSize).c_str());
+        ALOGE("Failed to get block pool with size: %s", toString(mAllocSize).c_str());
         return false;
     }
 
