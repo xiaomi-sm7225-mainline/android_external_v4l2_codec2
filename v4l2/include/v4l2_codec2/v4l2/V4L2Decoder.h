@@ -125,6 +125,8 @@ private:
     // for pending DRC).
     bool mIsSecure;
     VideoCodec mCodec;
+    // Picture size from the last MPEG-2 sequence header.
+    std::optional<ui::Size> mMpeg2SequenceSize;
 
     // Tracks the last DMA buffer ID which was used for a given V4L2 input
     // buffer ID. Used to try to avoid re-importing buffers.

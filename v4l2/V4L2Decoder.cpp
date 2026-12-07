@@ -31,6 +31,24 @@ namespace {
 // Extra buffers for transmitting in the whole video pipeline.
 constexpr size_t kNumExtraOutputBuffers = 4;
 
+// Returns the picture size of an MPEG-2 sequence header before the first picture in |input|.
+std::optional<ui::Size> parseMpeg2SequenceSize(const C2ConstLinearBlock& input) {
+    C2ReadView view = input.map().get();
+    if (view.error() != C2_OK) return std::nullopt;
+    const uint8_t* pos = view.data();
+    const size_t size = view.capacity();
+    for (size_t i = 0; i + 6 < size; i++) {
+        if (pos[i] != 0 || pos[i + 1] != 0 || pos[i + 2] != 1) continue;
+        if (pos[i + 3] == 0x00) break;
+        if (pos[i + 3] != 0xb3) continue;
+        const int32_t width = (pos[i + 4] << 4) | (pos[i + 5] >> 4);
+        const int32_t height = ((pos[i + 5] & 0xf) << 8) | pos[i + 6];
+        if (width == 0 || height == 0) return std::nullopt;
+        return ui::Size(width, height);
+    }
+    return std::nullopt;
+}
+
 bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec) {
     C2ReadView view = input.map().get();
     const uint8_t* pos = view.data();
@@ -392,6 +410,11 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB 
     // playback, so this check must be skipped. b/279834186
     if (!mIsSecure && mInitialEosBuffer && !mPendingDRC)
         mPendingDRC = waitForDRC(buffer->dmabuf, mCodec);
+
+    if (!mIsSecure && mCodec == VideoCodec::MPEG2) {
+        std::optional<ui::Size> size = parseMpeg2SequenceSize(buffer->dmabuf);
+        if (size) mMpeg2SequenceSize = size;
+    }
 
     mDecodeRequests.push(DecodeRequest(std::move(buffer), std::move(decodeCb)));
     pumpDecodeRequest();
@@ -1006,6 +1029,16 @@ Rect V4L2Decoder::getVisibleRect(const ui::Size& codedSize) {
     if (rect.isEmpty()) {
         ALOGW("visible size is empty");
         return Rect(codedSize.width, codedSize.height);
+    }
+
+    // Some drivers (venus) report the MPEG-2 coded size padded to whole macroblock rows instead of
+    // the picture size. Use the size from the sequence header if the rectangle is just that padded.
+    if (mCodec == VideoCodec::MPEG2 && mMpeg2SequenceSize && rect.left == 0 && rect.top == 0) {
+        const ui::Size& picture = *mMpeg2SequenceSize;
+        if (picture.width <= rect.width() && picture.height <= rect.height() &&
+            rect.width() - picture.width < 16 && rect.height() - picture.height < 32) {
+            rect = Rect(picture.width, picture.height);
+        }
     }
 
     return rect;
