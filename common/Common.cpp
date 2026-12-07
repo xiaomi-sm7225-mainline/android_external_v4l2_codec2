@@ -47,6 +47,9 @@ bool isValidProfileForCodec(VideoCodec codec, C2Config::profile_t profile) {
                 (profile <= C2Config::PROFILE_HEVC_3D_MAIN));
     case VideoCodec::AV1:
         return ((profile >= C2Config::PROFILE_AV1_0) && (profile <= C2Config::PROFILE_AV1_2));
+    case VideoCodec::MPEG2:
+        return ((profile >= C2Config::PROFILE_MP2V_SIMPLE) &&
+                (profile <= C2Config::PROFILE_MP2V_MULTIVIEW));
     default:
         return false;
     }

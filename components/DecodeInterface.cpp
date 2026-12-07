@@ -158,6 +158,9 @@ DecodeInterface::DecodeInterface(const std::string& name,
         case VideoCodec::AV1:
             profiles = {C2Config::PROFILE_AV1_0};
             break;
+        case VideoCodec::MPEG2:
+            profiles = {C2Config::PROFILE_MP2V_SIMPLE, C2Config::PROFILE_MP2V_MAIN};
+            break;
         }
     }
 
@@ -209,6 +212,10 @@ DecodeInterface::DecodeInterface(const std::string& name,
                       C2Config::LEVEL_AV1_6_2, C2Config::LEVEL_AV1_6_3, C2Config::LEVEL_AV1_7,
                       C2Config::LEVEL_AV1_7_1, C2Config::LEVEL_AV1_7_2, C2Config::LEVEL_AV1_7_3};
             break;
+        case VideoCodec::MPEG2:
+            levels = {C2Config::LEVEL_MP2V_LOW, C2Config::LEVEL_MP2V_MAIN,
+                      C2Config::LEVEL_MP2V_HIGH_1440, C2Config::LEVEL_MP2V_HIGH};
+            break;
         }
     }
 
@@ -239,6 +246,18 @@ DecodeInterface::DecodeInterface(const std::string& name,
 
     case VideoCodec::VP9:
         inputMime = MEDIA_MIMETYPE_VIDEO_VP9;
+        addParameter(DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
+                             .withDefault(new C2StreamProfileLevelInfo::input(
+                                     0u, static_cast<C2Config::profile_t>(defaultProfile),
+                                     static_cast<C2Config::level_t>(defaultLevel)))
+                             .withFields({C2F(mProfileLevel, profile).oneOf(profiles),
+                                          C2F(mProfileLevel, level).oneOf(levels)})
+                             .withSetter(ProfileLevelSetter)
+                             .build());
+        break;
+
+    case VideoCodec::MPEG2:
+        inputMime = MEDIA_MIMETYPE_VIDEO_MPEG2;
         addParameter(DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
                              .withDefault(new C2StreamProfileLevelInfo::input(
                                      0u, static_cast<C2Config::profile_t>(defaultProfile),
@@ -475,6 +494,9 @@ uint32_t DecodeInterface::getOutputDelay(VideoCodec codec) {
         // Reference: TOTAL_REFS_PER_FRAME at
         // https://aomediacodec.github.io/av1-spec/#symbols-and-abbreviated-terms
         return 8;
+    case VideoCodec::MPEG2:
+        // Two reference pictures plus one reordered B picture.
+        return 4;
     }
 }
 

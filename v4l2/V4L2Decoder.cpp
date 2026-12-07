@@ -59,6 +59,16 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
     case VideoCodec::AV1:
         // This is not easily checked and is not breaking to ignore
         break;
+    case VideoCodec::MPEG2: {
+        // A sequence header comes before the first picture of a resolution change.
+        const size_t size = view.capacity();
+        for (size_t i = 0; i + 3 < size; i++) {
+            if (pos[i] != 0 || pos[i + 1] != 0 || pos[i + 2] != 1) continue;
+            if (pos[i + 3] == 0xb3) return true;
+            if (pos[i + 3] == 0x00) break;
+        }
+        return false;
+    }
     }
 
     return false;
