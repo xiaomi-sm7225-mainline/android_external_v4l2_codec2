@@ -70,8 +70,8 @@ protected:
     void processCSDWork(const int32_t bitstreamId, const C2Work* work);
     void processWork(const int32_t bitstreamId, const C2Work* work);
     void processWorkBuffer(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
-    // Copy |mPendingCSD| and |block| into a new linear block.
-    std::optional<C2ConstLinearBlock> prependPendingCSD(const C2ConstLinearBlock& block);
+    // Copy |mPendingCSD| and |block| into a new block of at least the decoder's input size.
+    std::optional<C2ConstLinearBlock> copyToInputBlock(const C2ConstLinearBlock& block);
 
     // Get the buffer pool.
     std::unique_ptr<VideoFramePool> getVideoFramePool(const ui::Size& size,

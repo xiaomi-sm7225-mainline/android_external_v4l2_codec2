@@ -212,6 +212,7 @@ bool V4L2Decoder::setupInputFormat(const uint32_t inputPixelFormat, const size_t
         return false;
     }
     ALOG_ASSERT(format->fmt.pix_mp.pixelformat == inputPixelFormat);
+    mInputBufferSize = format->fmt.pix_mp.plane_fmt[0].sizeimage;
 
     if (mInputQueue->allocateBuffers(kNumInputBuffers, V4L2_MEMORY_DMABUF) == 0) {
         ALOGE("Failed to allocate input buffer.");

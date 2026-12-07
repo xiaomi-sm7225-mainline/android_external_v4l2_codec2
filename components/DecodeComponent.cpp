@@ -474,20 +474,22 @@ void DecodeComponent::processWork(const int32_t bitstreamId, const C2Work* work)
     C2ConstLinearBlock linearBlock = work->input.buffers.front()->data().linearBlocks().front();
     ALOG_ASSERT(linearBlock.size() > 0u, "Input buffer of work(%d) is empty.", bitstreamId);
 
-    if (!mPendingCSD.empty()) {
-        std::optional<C2ConstLinearBlock> merged = prependPendingCSD(linearBlock);
-        if (!merged) {
+    // The decoder may need larger input buffers than clients using the block model (e.g. the
+    // thumbnail extractor) send, as they size the blocks to the frame.
+    if (!mPendingCSD.empty() || linearBlock.capacity() < mDecoder->getMinInputBufferSize()) {
+        std::optional<C2ConstLinearBlock> copy = copyToInputBlock(linearBlock);
+        if (!copy) {
             reportError(C2_NO_MEMORY);
             return;
         }
-        processWorkBuffer(bitstreamId, *merged);
+        processWorkBuffer(bitstreamId, *copy);
         return;
     }
 
     processWorkBuffer(bitstreamId, linearBlock);
 }
 
-std::optional<C2ConstLinearBlock> DecodeComponent::prependPendingCSD(
+std::optional<C2ConstLinearBlock> DecodeComponent::copyToInputBlock(
         const C2ConstLinearBlock& block) {
     C2ReadView src = block.map().get();
     if (src.error() != C2_OK) {
@@ -502,18 +504,17 @@ std::optional<C2ConstLinearBlock> DecodeComponent::prependPendingCSD(
         return std::nullopt;
     }
 
-    // V4L2 needs input buffers of at least the negotiated input buffer size.
     const size_t size = mPendingCSD.size() + block.size();
-    const size_t capacity = std::max(size, mIntfImpl->getInputBufferSize());
+    const size_t capacity = std::max(size, mDecoder->getMinInputBufferSize());
     const C2MemoryUsage usage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-    std::shared_ptr<C2LinearBlock> merged;
-    status = pool->fetchLinearBlock(capacity, usage, &merged);
+    std::shared_ptr<C2LinearBlock> copy;
+    status = pool->fetchLinearBlock(capacity, usage, &copy);
     if (status != C2_OK) {
         ALOGE("Failed to allocate a linear block of %zu bytes: %d", capacity, status);
         return std::nullopt;
     }
 
-    C2WriteView dst = merged->map().get();
+    C2WriteView dst = copy->map().get();
     if (dst.error() != C2_OK) {
         ALOGE("Failed to map the linear block: %d", dst.error());
         return std::nullopt;
@@ -522,7 +523,7 @@ std::optional<C2ConstLinearBlock> DecodeComponent::prependPendingCSD(
     memcpy(dst.data() + mPendingCSD.size(), src.data(), block.size());
     mPendingCSD.clear();
 
-    return merged->share(0, size, C2Fence());
+    return copy->share(0, size, C2Fence());
 }
 
 void DecodeComponent::processWorkBuffer(const int32_t bitstreamId,
