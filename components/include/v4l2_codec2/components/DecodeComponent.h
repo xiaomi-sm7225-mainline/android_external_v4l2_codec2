@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include <C2Component.h>
 #include <C2ComponentFactory.h>
@@ -68,6 +70,8 @@ protected:
     void processCSDWork(const int32_t bitstreamId, const C2Work* work);
     void processWork(const int32_t bitstreamId, const C2Work* work);
     void processWorkBuffer(const int32_t bitstreamId, const C2ConstLinearBlock& linearBlock);
+    // Copy |mPendingCSD| and |block| into a new linear block.
+    std::optional<C2ConstLinearBlock> prependPendingCSD(const C2ConstLinearBlock& block);
 
     // Get the buffer pool.
     std::unique_ptr<VideoFramePool> getVideoFramePool(const ui::Size& size,
@@ -135,6 +139,9 @@ protected:
     bool mPendingColorAspectsChange = false;
     // The record of frame index to update color aspects. Details as above.
     uint64_t mPendingColorAspectsChangeFrameIndex;
+
+    // Codec specific data waiting to be sent in front of the next frame.
+    std::vector<uint8_t> mPendingCSD;
 
     // The device task runner and its sequence checker. We should interact with
     // |mDevice| on this.
