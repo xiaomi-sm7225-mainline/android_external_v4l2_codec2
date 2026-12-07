@@ -2563,8 +2563,12 @@ const V4L2Device::DeviceInfos& V4L2Device::getDeviceInfosForType(V4L2Device::Typ
         return sNoDevices;
     }
 
+    // Capture drivers may register many nodes before the codec, so look past
+    // the first few. Missing nodes fail to open right away.
+    static constexpr int kMaxVideoDevices = 64;
+
     DeviceInfos deviceInfos;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kMaxVideoDevices; ++i) {
         std::string path = base::StringPrintf("%s%d", kVideoDevicePattern, i);
 
         scoped_refptr<V4L2Device> device = V4L2Device::create();
